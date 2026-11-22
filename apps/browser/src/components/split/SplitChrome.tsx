@@ -9,7 +9,7 @@ import { evenPair, resize, type Divider, type Rect } from "../window/geometry";
 import { capsule, OverPage, space, Symbol, Text, Toast, withAlpha } from "../ui";
 import { hideToast, useToasts } from "../../state/app/toasts";
 import { noteSplit } from "../../state/telemetry/usage";
-import { useTab, useWindowId, useWindowProfileId } from "../../state/browser/hooks";
+import { useSettings, useTab, useWindowId, useWindowProfileId } from "../../state/browser/hooks";
 import { useCardFrame } from "../window/cardFrame";
 import type { Size } from "../ui/useSettled";
 import { overPeek } from "../../state/windows/dockMotion";
@@ -178,6 +178,7 @@ export function DropTargets({ panes, origin }: { panes: Record<string, Rect>; or
         : NOT_DRAGGING,
     ),
   );
+  const splitsByDragging = useSettings((s) => s.splitByDraggingToPage) && splitViewAvailable;
   const draggedProfile = useTab(dragging ?? undefined, (t) => t?.profileId);
   const windowProfile = useWindowProfileId();
   const foreign = !!dragging && draggedProfile !== windowProfile;
@@ -200,10 +201,10 @@ export function DropTargets({ panes, origin }: { panes: Record<string, Rect>; or
     return () => clearTimeout(timer);
   }, [shown]);
 
-  const hit = splitViewAvailable && shown && grown && overPage ? zoneHit(candidates, px, py, target) : null;
+  const hit = splitsByDragging && shown && grown && overPage ? zoneHit(candidates, px, py, target) : null;
   const preview = shown && overPage;
   const resolver = useRef({ candidates, origin, panes, ready: false });
-  resolver.current = { candidates, origin, panes, ready: !!dragging && !foreign && !!origin && !full && candidates.length > 0 && grown && lifted !== false };
+  resolver.current = { candidates, origin, panes, ready: splitsByDragging && !!dragging && !foreign && !!origin && !full && candidates.length > 0 && grown && lifted !== false };
   useEffect(() => {
     if (!dragging) return;
     setTargetResolver((x, y, current, outside) => {
@@ -226,7 +227,7 @@ export function DropTargets({ panes, origin }: { panes: Record<string, Rect>; or
   );
   const [mounted, setMounted] = useState<[string, Rect][]>([]);
   useEffect(() => {
-    if (shown && splitViewAvailable) setMounted(candidates);
+    if (shown && splitsByDragging) setMounted(candidates);
   }, [shown, candidates]);
 
   if (!mounted.length) return null;

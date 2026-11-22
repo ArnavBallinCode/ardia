@@ -22,6 +22,7 @@ export type ChromeSwitch = "ctrlTab" | FollowedChromeSwitch;
 export const CHROME_SWITCHES: Readonly<Record<ChromeSwitch, { pref: string; chromeDefault: boolean }>> = {
   ctrlTab: { pref: "helium.browser.mru_tab_cycling", chromeDefault: false },
   newTabs: { pref: "helium.browser.new_tab_next_to_active", chromeDefault: false },
+  splitDrag: { pref: "browser.split_view_drag_and_drop_enabled", chromeDefault: true },
 };
 
 const SWITCHES = Object.keys(CHROME_SWITCHES) as ChromeSwitch[];
@@ -62,6 +63,10 @@ export function newTabPositionFollowing({ on, firstLook }: SwitchChange, setting
   return "nextToCurrent";
 }
 
+export function splitDragFollowing({ on }: SwitchChange, splitting: boolean): boolean | null {
+  return on === splitting ? null : on;
+}
+
 function prefsFrom(doc: ReturnType<typeof parseSaved>, read: (value: unknown) => Record<string, boolean> | null): ChromePrefs {
   const prefs: ChromePrefs = {};
   if (doc && isFields(doc.profiles)) {
@@ -99,8 +104,13 @@ function saveSeen(seen: ChromePrefs) {
   }
 }
 
-type Followed = Pick<Settings, "shortcuts" | "newTabPosition" | "newTabButtonPosition">;
-const followedOf = ({ settings: { shortcuts, newTabPosition, newTabButtonPosition } }: BrowserState): Followed => ({ shortcuts, newTabPosition, newTabButtonPosition });
+type Followed = Pick<Settings, "shortcuts" | "newTabPosition" | "newTabButtonPosition" | "splitByDraggingToPage">;
+const followedOf = ({ settings: { shortcuts, newTabPosition, newTabButtonPosition, splitByDraggingToPage } }: BrowserState): Followed => ({
+  shortcuts,
+  newTabPosition,
+  newTabButtonPosition,
+  splitByDraggingToPage,
+});
 const sameFollowed = (a: Followed, b: Followed) => (Object.keys(a) as (keyof Followed)[]).every((key) => a[key] === b[key]);
 
 function follow(name: ChromeSwitch, change: SwitchChange, consent: ConsentToken | null) {
@@ -118,6 +128,11 @@ function follow(name: ChromeSwitch, change: SwitchChange, consent: ConsentToken 
       const position = newTabPositionFollowing(change, s.settings);
       if (position) s.updateSettings({ newTabPosition: position });
       return noted(!!position);
+    }
+    case "splitDrag": {
+      const splitting = splitDragFollowing(change, s.settings.splitByDraggingToPage);
+      if (splitting !== null) s.updateSettings({ splitByDraggingToPage: splitting });
+      return noted(splitting !== null);
     }
   }
 }

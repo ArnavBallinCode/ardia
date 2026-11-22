@@ -1,3 +1,4 @@
+import { splitViewAvailable } from "../../../state/splits/splits";
 import { type SettingsEnv, type SettingSection } from "./types";
 import type { SettingsPane } from "../../../state/settings/settingsWindows";
 import { keyText } from "../../../state/commands/keyText";
@@ -73,6 +74,13 @@ export const tabRows = {
           description: "Up to four per row, sized to the sidebar, like Arc.",
           keywords: ["pinned tiles", "favorites", "grid", "columns", "rows", "arc"],
           shown: inSidebar,
+        },
+        splitByDraggingToPage: {
+          title: "Split by dragging a tab onto the page",
+          explained: true,
+          description: "Drop a tab on the left or right of the page to open it beside the one you're on.",
+          keywords: ["split view", "split screen", "side by side", "drag", "drop", "edge", "left", "right", "window edge", "chrome", "helium"],
+          shown: () => splitViewAvailable,
         },
         topAppFolders: {
           title: "Make folders in Top Apps",

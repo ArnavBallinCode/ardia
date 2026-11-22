@@ -46,3 +46,12 @@ test("opening new tabs next to the active tab picks Next to current tab, and off
   assert.equal(newTabPositionFollowing(first(true), { newTabPosition: "bottom", newTabButtonPosition: "bottom" }), "nextToCurrent");
   assert.equal(newTabPositionFollowing(first(true), { newTabPosition: "top", newTabButtonPosition: "top" }), null);
 });
+
+test("split view drag and drop sets splitting by dragging onto the page", () => {
+  const { splitDragFollowing } = switches;
+  const SPLIT = CHROME_SWITCHES.splitDrag.pref;
+  assert.deepEqual(switchChanges({ "": all() }, { "": all({ [SPLIT]: false }) }), { splitDrag: changed(false) });
+  assert.equal(splitDragFollowing(changed(false), true), false);
+  assert.equal(splitDragFollowing(changed(true), false), true);
+  assert.equal(splitDragFollowing(changed(true), true), null);
+});
