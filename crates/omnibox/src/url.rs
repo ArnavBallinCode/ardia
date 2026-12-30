@@ -1121,6 +1121,11 @@ mod tests {
                 "file:///Users/me/What%20now%3F.pdf",
             ),
             ("/Users/me/100%25.pdf", "file:///Users/me/100%2525.pdf"),
+            (
+                "/Users/名前/文件。txt",
+                "file:///Users/%E5%90%8D%E5%89%8D/%E6%96%87%E4%BB%B6%E3%80%82txt",
+            ),
+            ("/\u{a0}report.pdf", "file:///%C2%A0report.pdf"),
             ("/\u{202f}report#1.pdf", "file:///%E2%80%AFreport%231.pdf"),
             ("/Users/me/", "file:///Users/me/"),
             ("/", "file:///"),
@@ -1129,6 +1134,9 @@ mod tests {
         ] {
             assert_eq!(resolve_input(path, GOOGLE), url, "{path}");
             assert_eq!(classify(path), InputKind::Url(url.to_owned()), "{path}");
+        }
+        for text in ["//example.com/path", "/ search terms", "/\nsearch terms"] {
+            assert_eq!(classify(text), InputKind::Search(text.to_owned()), "{text}");
         }
     }
 
