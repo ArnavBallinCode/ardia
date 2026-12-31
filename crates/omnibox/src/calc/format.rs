@@ -13,12 +13,9 @@ pub(super) fn format_result(value: f64, digits: usize, integers: bool) -> String
     format_number(value, digits)
 }
 
-pub fn format_number(value: f64, mut digits: usize) -> String {
+pub fn format_number(value: f64, digits: usize) -> String {
     if value == 0.0 {
         return "0".to_owned();
-    }
-    if digits < f64::DIGITS as usize && (10f64.powi(digits as i32)..1e15).contains(&value.abs()) {
-        digits = f64::DIGITS as usize;
     }
     let rounded = if digits >= 17 {
         value

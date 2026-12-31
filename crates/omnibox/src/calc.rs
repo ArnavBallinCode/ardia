@@ -1,3 +1,4 @@
+mod exact;
 mod format;
 
 pub use format::format_number;
@@ -6,7 +7,7 @@ use std::f64::consts::{E, PI, TAU};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
-    Num(f64),
+    Num(f64, bool),
     Op(&'static str),
     Id(String),
 }
@@ -138,7 +139,7 @@ fn tokenize(source: &str) -> Option<Vec<Token>> {
         let n = number_len(rest, argument_lists.last() != Some(&true));
         if n > 0 {
             let text = rest.get(..n)?.replace(',', "");
-            tokens.push(Token::Num(text.parse().ok()?));
+            tokens.push(Token::Num(text.parse().ok()?, exact::literal(&text)));
             rest = rest.get(n..)?;
             continue;
         }
@@ -196,15 +197,11 @@ impl Parser {
 
     fn starts_primary(&self, offset: usize) -> bool {
         match self.peek(offset) {
-            Some(Token::Num(_)) => true,
+            Some(Token::Num(..)) => true,
             Some(Token::Id(id)) => constant(id).is_some() || FUNCTIONS.contains(&id.as_str()),
             Some(Token::Op(op)) => *op == "(",
             None => false,
         }
-    }
-
-    fn record_integer(&mut self, value: f64) {
-        self.integers &= value.fract() == 0.0 && value.abs() <= INTEGER_LIMIT;
     }
 
     fn parse(mut self) -> Option<(f64, bool)> {
@@ -217,9 +214,9 @@ impl Parser {
         while self.is_op("+", 0) || self.is_op("-", 0) {
             let plus = self.is_op("+", 0);
             self.at += 1;
-            let rhs = self.term()?;
-            value = if plus { value + rhs } else { value - rhs };
-            self.integers &= value.abs() < INTEGER_LIMIT;
+            let rhs = if plus { self.term()? } else { -self.term()? };
+            self.integers &= exact::sum(value, rhs, value + rhs);
+            value += rhs;
         }
         Some(value)
     }
@@ -237,22 +234,27 @@ impl Parser {
                 let modulo = self.is_id("mod");
                 self.at += 1;
                 let rhs = self.unary()?;
-                value = if divide {
-                    value / rhs
+                let (op, result) = if divide {
+                    ('/', value / rhs)
                 } else if modulo {
-                    value % rhs
+                    ('%', value % rhs)
                 } else {
-                    value * rhs
+                    ('*', value * rhs)
                 };
+                self.integers &= exact::operation(op, value, rhs, result);
+                value = result;
             } else if self.is_op("%", 0) && self.starts_primary(1) {
                 self.at += 1;
-                value %= self.unary()?;
-            } else if !matches!(self.peek(0), Some(Token::Num(_))) && self.starts_primary(0) {
-                value *= self.unary()?;
+                let rhs = self.unary()?;
+                self.integers &= exact::operation('%', value, rhs, value % rhs);
+                value %= rhs;
+            } else if !matches!(self.peek(0), Some(Token::Num(..))) && self.starts_primary(0) {
+                let rhs = self.unary()?;
+                self.integers &= exact::operation('*', value, rhs, value * rhs);
+                value *= rhs;
             } else {
                 return Some(value);
             }
-            self.record_integer(value);
         }
     }
 
@@ -282,8 +284,9 @@ impl Parser {
         let base = self.postfix()?;
         if self.is_op("^", 0) {
             self.at += 1;
-            let value = base.powf(self.unary()?);
-            self.record_integer(value);
+            let exponent = self.unary()?;
+            let value = base.powf(exponent);
+            self.integers &= exact::power(base, exponent, value);
             return Some(value);
         }
         Some(base)
@@ -292,15 +295,17 @@ impl Parser {
     fn postfix(&mut self) -> Option<f64> {
         let mut value = self.primary()?;
         loop {
-            self.record_integer(value);
             if self.is_op("!", 0) {
                 self.at += 1;
                 value = factorial(value);
+                self.integers &= value.abs() <= INTEGER_LIMIT;
             } else if self.is_op("%", 0) && !self.starts_primary(1) {
                 self.at += 1;
+                self.integers &= exact::operation('/', value, 100.0, value / 100.0);
                 value /= 100.0;
             } else if self.is_op("°", 0) || self.is_id("deg") || self.is_id("degrees") {
                 self.at += 1;
+                self.integers = false;
                 value *= PI / 180.0;
             } else {
                 return Some(value);
@@ -316,13 +321,17 @@ impl Parser {
         let token = self.tokens.get(self.at)?.clone();
         self.at += 1;
         match token {
-            Token::Num(n) => Some(n),
+            Token::Num(n, exact) => {
+                self.integers &= exact;
+                Some(n)
+            }
             Token::Op("(") => {
                 let value = self.expr()?;
                 self.consume(")")?;
                 Some(value)
             }
             Token::Id(id) => {
+                self.integers = false;
                 if let Some(c) = constant(&id) {
                     return Some(c);
                 }
@@ -574,11 +583,13 @@ fn convert(input: &str) -> Option<(f64, String, bool)> {
             }
             (_, _, Some(a), Some(b)) if a.dim == b.dim => {
                 let scaled = value * a.factor;
+                let result = scaled / b.factor;
                 let whole = integers
                     && a.factor.fract() == 0.0
                     && b.factor.fract() == 0.0
-                    && scaled.abs() <= INTEGER_LIMIT;
-                Some((scaled / b.factor, b.label.to_owned(), whole))
+                    && exact::operation('*', value, a.factor, scaled)
+                    && exact::operation('/', scaled, b.factor, result);
+                Some((result, b.label.to_owned(), whole))
             }
             _ => None,
         };
@@ -808,18 +819,26 @@ mod tests {
         for (text, expected) in [
             ("1234567 * 7654321", "9449772114007"),
             ("2^40", "1099511627776"),
+            ("2 x (1,000,000,000,000 + 5)", "2000000000010"),
             ("-(2^40)", "-1099511627776"),
             ("999,999,999,999 * 9", "8999999999991"),
             ("16!", "20922789888000"),
             ("2^53 - 1", "9007199254740991"),
             ("-(2^53) + 1", "-9007199254740991"),
-            ("10^15 / 3", "333333333333333"),
-            ("1234567890123.75 + 0", "1234567890123.75"),
             ("9007199254740991 / 1", "9007199254740991"),
+            ("2^53 - 2", "9007199254740990"),
+            ("9007199254740991 + 1 - 1", "9007199254740991"),
+            ("2^60 / 2^10 - 1", "1125899906842623"),
+            ("3^33", "5559060566555523"),
+            ("1e13 + 1", "10000000000001"),
+            ("1e15 - 1", "999999999999999"),
+            ("1.5e13 + 1", "15000000000001"),
+            ("1E+13 + 1", "10000000000001"),
             ("1 GiB to bytes", "1073741824 bytes"),
             ("1 TiB to bytes", "1099511627776 bytes"),
+            ("2^40 bytes to KiB", "1073741824 KiB"),
+            ("1000000000001 MiB to KiB", "1024000000001024 KiB"),
             ("8191 TiB to bytes", "9006099743113216 bytes"),
-            ("12345678901 cm to mm", "123456789010 mm"),
             ("30 years to s", "946708560 s"),
             ("400 years to s", "12622780800 s"),
         ] {
@@ -844,6 +863,48 @@ mod tests {
             ("3 ft to in", "36 in"),
             ("5 km to mi", "3.10685596 mi"),
             ("500000000000001 ft to in", "6000000000000000 in"),
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn huge_exponents_in_literals_are_not_counted_as_whole_numbers() {
+        assert_eq!(shown("10e9223372036854775807 + 1"), None);
+        assert_eq!(shown("1.0e-9223372036854775808 + 1"), Some("1".into()));
+        assert_eq!(
+            shown("0e-9223372036854775809 + 1000000000001"),
+            Some("1000000000001".into())
+        );
+    }
+
+    #[test]
+    fn non_integer_steps_round_large_results_as_before() {
+        for (text, expected) in [
+            ("0.1 * 7 * 10^16 - 6500000000000000", "500000000000000"),
+            ("6500000000000000 - 0.1 * 7 * 10^16", "-500000000000000"),
+            ("0.1 * 7 * 10^16 - 6999000000000000", "1000000000000"),
+            ("0.1 * 7 * 10^16 - 6100000000000000", "900000000000000"),
+            ("1000000000000.5 + 0", "1000000000000"),
+            ("1.5e13 + 0.5", "15000000000000"),
+            ("1234567890123.75 + 0", "1234567890120"),
+            ("10^15 / 3", "333333333333000"),
+            ("-(10^15 / 7)", "-142857142857000"),
+            ("50% of 2^41", "1099511627780"),
+            ("2^41 * 50%", "1099511627780"),
+            ("1.5 TiB to bytes", "1649267440000 bytes"),
+            ("0.1 * 3 TiB to bytes", "329853488000 bytes"),
+            ("12345678901 cm to mm", "123456789000 mm"),
+            ("3 * 3002399751580331 - 1", "9007199254740000"),
+            ("3 * 3002399751580331 - 2", "9007199254740000"),
+            ("3 (3002399751580331) - 2", "9007199254740000"),
+            ("9007199254740993 - 2", "9007199254740000"),
+            ("round(4503599627370497)", "4503599627370000"),
+            ("1000000000000.00001 + 1", "1000000000000"),
+            ("1.00000000000000001e13 + 1", "10000000000000"),
+            ("2^(0 - 1075) + 1000000000001", "1000000000000"),
+            ("(0°) + 1000000000001", "1000000000000"),
+            ("1.5e-9223372036854775808 + 1000000000001", "1000000000000"),
         ] {
             assert_eq!(shown(text).as_deref(), Some(expected), "{text}");
         }
