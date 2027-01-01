@@ -11,6 +11,7 @@ use parking_lot::Mutex;
 use state::actions::{Action, NewTab, PageUpdate};
 use state::model::Frame;
 use state::new_tab_home::NewTabHome;
+use state::omnibox::safety::clean_title;
 use state::tabs::{FindState, SecurityState};
 use state::windows::{Popover, Toast, ToastKind, WindowKind};
 use state::{BrowserStore, ProfileId, TabId, WindowId};
@@ -670,7 +671,11 @@ impl AppCoordinator {
                 let tab = self.state_tab(event.tab()?)?;
                 let state = self.store.snapshot();
                 let listed = state.tab(tab.as_str())?;
-                if batch.waiting_title(&tab).unwrap_or(&listed.title) == title {
+                let unchanged = match batch.waiting_title(&tab) {
+                    Some(waiting) => clean_title(waiting) == clean_title(title),
+                    None => listed.title == clean_title(title),
+                };
+                if unchanged {
                     return None;
                 }
                 PageUpdate {
@@ -772,7 +777,7 @@ impl AppCoordinator {
                     .store
                     .snapshot()
                     .tab(tab.as_str())
-                    .is_some_and(|listed| listed.title == *title);
+                    .is_some_and(|t| t.title == clean_title(title));
             if unchanged {
                 return None;
             }
@@ -3859,6 +3864,148 @@ mod backslash_host_tests {
         assert_eq!(
             extension_of("chrome-extension://abcdef\\page.html"),
             Some("abcdef")
+        );
+    }
+}
+
+#[cfg(test)]
+mod title_dedup_tests {
+    use std::sync::Arc;
+
+    use engine::EngineEvent;
+    use state::actions::{Action, PageUpdate};
+
+    use super::PageBatch;
+    use crate::tab_lifecycle::tests::World;
+
+    #[test]
+    fn page_update_for_skips_cleaned_equivalent_titles_and_recovers_dirty_stored_titles() {
+        let world = World::new(1);
+        let tab = &world.hidden[0];
+        let page = world.engine_tab(tab);
+        let url = world.app.store().snapshot().tabs[tab].url.clone();
+        let batch = PageBatch::default();
+
+        world.app.dispatch_quietly(Action::UpdatePage {
+            tab: tab.clone(),
+            update: PageUpdate {
+                title: Some("a\u{202e}b".into()),
+                ..Default::default()
+            },
+        });
+        assert_eq!(world.app.store().snapshot().tabs[tab].title, "ab");
+        assert!(
+            world
+                .app
+                .page_update_for(
+                    &EngineEvent::TitleChanged {
+                        tab: page,
+                        title: "a\u{202e}b".into(),
+                    },
+                    &batch,
+                )
+                .is_none()
+        );
+        assert!(
+            world
+                .app
+                .page_update_for(
+                    &EngineEvent::ShownTitleChanged {
+                        tab: page,
+                        url: url.clone(),
+                        title: "a\u{202e}b".into(),
+                    },
+                    &batch,
+                )
+                .is_none()
+        );
+
+        let mut dirty = (*world.app.store().snapshot()).clone();
+        Arc::make_mut(Arc::make_mut(&mut dirty.tabs).get_mut(tab).unwrap()).title =
+            "a\u{202e}b".into();
+        world.app.store().replace_settled(dirty);
+        assert_eq!(world.app.store().snapshot().tabs[tab].title, "a\u{202e}b");
+        assert!(
+            world
+                .app
+                .page_update_for(
+                    &EngineEvent::TitleChanged {
+                        tab: page,
+                        title: "a\u{202e}b".into(),
+                    },
+                    &batch,
+                )
+                .is_some()
+        );
+        assert!(
+            world
+                .app
+                .page_update_for(
+                    &EngineEvent::ShownTitleChanged {
+                        tab: page,
+                        url,
+                        title: "a\u{202e}b".into(),
+                    },
+                    &batch,
+                )
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn page_update_for_cleans_pending_batch_title_before_comparing_shown_title() {
+        let world = World::new(1);
+        let tab = &world.hidden[0];
+        let page = world.engine_tab(tab);
+        let url = world.app.store().snapshot().tabs[tab].url.clone();
+        let mut batch = PageBatch::default();
+        batch.add(
+            tab.clone(),
+            PageUpdate {
+                title: Some("a\u{202e}b".into()),
+                ..Default::default()
+            },
+            false,
+        );
+
+        assert!(
+            world
+                .app
+                .page_update_for(
+                    &EngineEvent::ShownTitleChanged {
+                        tab: page,
+                        url: url.clone(),
+                        title: "a\u{202e}b".into(),
+                    },
+                    &batch,
+                )
+                .is_none()
+        );
+        assert!(
+            world
+                .app
+                .page_update_for(
+                    &EngineEvent::ShownTitleChanged {
+                        tab: page,
+                        url: url.clone(),
+                        title: "ab".into(),
+                    },
+                    &batch,
+                )
+                .is_none()
+        );
+        assert!(
+            world
+                .app
+                .page_update_for(
+                    &EngineEvent::ShownTitleChanged {
+                        tab: page,
+                        url,
+                        title: "ac".into(),
+                    },
+                    &batch,
+                )
+                .is_some()
         );
     }
 }
