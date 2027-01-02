@@ -103,6 +103,7 @@ mod frame_liveness;
 pub mod glass_controls;
 mod liquid_glass;
 pub(crate) mod native_views;
+mod placement;
 mod present_mode;
 mod renderer_health;
 mod silent_links;
@@ -2001,33 +2002,23 @@ impl MacWindow {
 
             let display = display_id
                 .and_then(MacDisplay::find_by_id)
-                .unwrap_or_else(MacDisplay::primary);
+                .or_else(MacDisplay::primary);
 
-            let mut target_screen = None;
-            let screens = NSScreen::screens(marker);
-            for screen in screens.iter() {
-                if display_id_for_screen(Retained::as_ptr(&screen).cast_mut().cast())
-                    == Some(display.0)
-                {
-                    target_screen = Some(screen);
-                    break;
-                }
-            }
+            let target_screen = display.as_ref().and_then(MacDisplay::get_nsscreen);
             let matched_target_screen = target_screen.is_some();
             let target_screen = target_screen.or_else(|| NSScreen::mainScreen(marker));
             let screen_frame = target_screen
                 .as_ref()
                 .map_or_default(|screen| screen.frame());
-            let display_height = if matched_target_screen {
-                screen_frame.size.height
-            } else {
-                display.bounds().size.height.as_f32() as f64
+            let display_height = match (display, matched_target_screen) {
+                (Some(display), false) => Some(f64::from(display.bounds().size.height.as_f32())),
+                _ => target_screen.as_ref().map(|_| screen_frame.size.height),
             };
 
             let window_rect = NSRect::new(
                 NSPoint::new(
                     screen_frame.origin.x + bounds.origin.x.as_f32() as f64,
-                    screen_frame.origin.y + (display_height - bounds.origin.y.as_f32() as f64),
+                    screen_frame.origin.y + placement::window_top(bounds, display_height),
                 ),
                 NSSize::new(
                     bounds.size.width.as_f32() as f64,
