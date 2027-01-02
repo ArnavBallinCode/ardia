@@ -374,6 +374,16 @@ Every desktop launch parses passkey CBOR and chunked HTTP replies with Chromium'
 decoders (`RustyJpegFeature`, `RustyIcoFeature`) stay off on purpose: in 159 they draw truncated JPEGs differently and
 report the wrong size for a multi-size icon that loads slowly.
 
+Desktop launches enable Chromium's `OriginKeyedProcessesByDefault` so a site's subdomains normally run in separate
+processes. Sites using `document.domain` can opt out with `Origin-Agent-Cluster: ?0`. `StrictOriginIsolation` would
+ignore that header, so it stays off. To restore Chromium's default grouping for a launch, pass
+`--disable-features=OriginKeyedProcessesByDefault`.
+
+Subframes in another process cannot read the top frame's link settings. Linux sends Peek and split keys at
+commit so a quick first click works even when autoplay is allowed and script installation waits for input.
+Windows sends the keys to eligible isolated same-site frames at commit and checks the sending frame's user
+activation as well as the tab's native mouse-up for Peek and split view.
+
 `LazyKeyedServiceInstantiation` defers services such as autofill until first use. The default and a bare enable
 keep all three extension parameters off so extension services still start with the profile. An explicit disable,
 field trial or parameter list takes precedence.
