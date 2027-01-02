@@ -473,7 +473,7 @@ struct HeaderState {
     holds_a_shown_tab: bool,
 }
 
-fn lead(c: &Chrome, group: &TabGroup, icon: AnyElement) -> AnyElement {
+fn header_lead(c: &Chrome, group: &TabGroup, icon: AnyElement) -> AnyElement {
     HeaderLead {
         hover_key: header_hover_key(group.id.as_str()),
         icon,
@@ -685,7 +685,11 @@ fn header(c: &Chrome, group: &Arc<TabGroup>, state: HeaderState) -> AnyElement {
         .on_drag_move(crate::sidebar::drag::link_left_rows(c))
         .on_dropped_links(crate::sidebar::drag::folder_link_drop(c, &group.id))
         .when(into_now, |this| this.bg(p.tab_pressed))
-        .child(if renaming { icon } else { lead(c, group, icon) })
+        .child(if renaming {
+            icon
+        } else {
+            header_lead(c, group, icon)
+        })
         .child(if renaming {
             div()
                 .flex_1()
