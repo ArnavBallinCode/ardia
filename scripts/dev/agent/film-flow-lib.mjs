@@ -657,7 +657,7 @@ export const SCENARIOS = Object.freeze({
         label: "group-tabs",
       },
       { type: "rpc", method: "input", params: { actions: [{ type: "move", x: 600, y: 320 }, { type: "move", x: 610, y: 320 }] }, label: "rest-pointer" },
-      { type: "wait", ms: 1500, label: "settle-resting", capture: "resting" },
+      { type: "wait", ms: 1500, label: "settle-resting" },
       { type: "rpc", method: "input", params: { actions: [{ type: "move", x: 90, y: 115 }, { type: "move", x: 100, y: 115 }] }, label: "hover-header" },
       { type: "wait", ms: 1200, label: "settle-hovered", capture: "hovered" },
       { type: "rpc", method: "input", params: { actions: [{ type: "move", x: 600, y: 320 }, { type: "move", x: 610, y: 320 }] }, label: "leave-header" },
